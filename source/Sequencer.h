@@ -18,19 +18,44 @@ inline bool sequencerReferences(const Image&im,U32 r,const DialoguePattern&p,Seq
 inline bool resolveSequencer3479(const Image&im,const DialogueResolved&dialogue,SequencerResolved&z){
     z=SequencerResolved{};
     if(!dialogue.inputReady){z.failure="shared native input hook not verified";return false;}
-    z.skip=unique(im,NewSequenceSkipSignature);
-    z.finish=unique(im,NewSequenceFinishSignature);
-    U32 patchSkip=unique(im,PatchSequenceSkipSignature),patchFinish=unique(im,PatchSequenceFinishSignature);
-    bool patch=patchSkip&&patchFinish;
-    if(patch){if(z.skip||z.finish){z.failure="multiple sequencer profiles match";return false;}
-        z.skip=patchSkip;z.finish=patchFinish;}
-    U32 helper=unique(im,NewSequenceHelperSignature);
-    if(!z.skip||!z.finish||!helper){z.failure="updated sequencer shapes absent or ambiguous";return false;}
-    // The updated input now calls a native actor-acquisition helper rather than
-    // calling the sequence endpoint directly. Both links must match.
-    if(!newCall(im,dialogue.inputSkip,42,helper)||dialogue.inputHelper!=helper||!newCall(im,helper,0x6A,z.skip)){
+    // The native input branch provides the actor-helper address, which in
+    // turn provides the native sequence endpoint. Follow those validated
+    // calls instead of rejecting a second copy of an otherwise generic method.
+    U32 helper=dialogue.inputHelper;
+    if(!linkedShape(im,helper,NewSequenceHelperSignature)||!newCall(im,dialogue.inputSkip,42,helper)){
         z.failure="updated sequencer input/actor helper call chain changed";return false;
     }
+    z.skip=relative(im,helper,0x6B,0x6F);
+    if(!im.code(z.skip,NewSequenceSkipSignature.size)){
+        z.failure="native sequence endpoint outside executable code";return false;
+    }
+    U32 callbackTarget=relative(im,z.skip,0x1B0,0x1B4);
+    z.finish=im.code(callbackTarget,5)&&im.base[callbackTarget]==0xE9?relative(im,callbackTarget,1,5):0;
+    // The endpoint and callback use game-owned sequence bookkeeping. These
+    // fields are never dereferenced by the mod. Accept coordinated, bounded
+    // displacement shifts only where BOTH native functions agree.
+    U8 skipMask[sizeof(PatchSequenceSkipMask)],finishMask[sizeof(PatchSequenceFinishMask)];
+    const U32 skipFields[]={0x100u,0x1E8u},finishFields[]={0x10Cu,0x1A7u,0x1B4u,0x1BFu};
+    auto shape=[&](const U8*skipBytes,const U8*skipBaseMask,const U8*finishBytes,const U8*finishBaseMask){
+        copy(skipMask,skipBaseMask,sizeof(skipMask));copy(finishMask,finishBaseMask,sizeof(finishMask));
+        for(U32 off:skipFields)for(U32 i=0;i<4;++i)skipMask[off+i]=0;
+        for(U32 off:finishFields)for(U32 i=0;i<4;++i)finishMask[off+i]=0;
+        Signature skipShape={skipBytes,skipMask,sizeof(skipMask),nullptr,0};
+        Signature finishShape={finishBytes,finishMask,sizeof(finishMask),nullptr,0};
+        return linkedShape(im,z.skip,skipShape)&&linkedShape(im,z.finish,finishShape);
+    };
+    static_assert(sizeof(NewSequenceSkipMask)==sizeof(PatchSequenceSkipMask)&&
+                  sizeof(NewSequenceFinishMask)==sizeof(PatchSequenceFinishMask));
+    bool verified=shape(NewSequenceSkipBytes,NewSequenceSkipMask,NewSequenceFinishBytes,NewSequenceFinishMask)||
+                  shape(PatchSequenceSkipBytes,PatchSequenceSkipMask,PatchSequenceFinishBytes,PatchSequenceFinishMask);
+    if(verified){
+        U32 phase=u32(im.base+z.skip+0x100),result=u32(im.base+z.finish+0x1A7);
+        U32 facade=u32(im.base+z.skip+0x1E8);
+        verified=phase>=0x200&&phase<0x400&&result>phase&&result-phase<=0x40&&!(result&3)&&
+          u32(im.base+z.finish+0x10C)==phase&&u32(im.base+z.finish+0x1BF)==phase&&
+          u32(im.base+z.finish+0x1B4)==result&&facade>=0x1000&&facade<=0x1100&&!(facade&7);
+    }
+    if(!verified){z.failure="linked sequence endpoint or coordinated bookkeeping layout changed";return false;}
     U32 state=relative(im,z.skip,0x1D7,0x1DB);
     U32 state2=relative(im,z.skip,0x21B,0x21F);
     if(!state||state!=state2||!im.accessible(state,8)){

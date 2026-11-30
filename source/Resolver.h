@@ -257,6 +257,8 @@ inline bool resolve3479(const Image&im,Resolved&z){
     // Verify the exact native row call order and private style-vector setter.
     if(!newCall(im,z.appearance,0x48,show)||!newCall(im,z.appearance,0x54,hide)||
        !newCall(im,z.appearance,0x6E,z.setAppearance)||
+       relative(im,z.appearance,0x159,0x15D)!=duration||
+       relative(im,z.appearance,0x1D7,0x1DB)!=manager||!im.accessible(duration,4)||
        !newCall(im,z.appearance,0x19B,reset)||
        !newCall(im,z.interaction,0x4D,show)||
        !newCall(im,z.interaction,0x59,hide)){

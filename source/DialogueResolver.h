@@ -2,6 +2,7 @@
 #include "Resolver.h"
 #include "DialogueSignatures.h"
 #include "New3663Signatures.h"
+#include "New3850Signatures.h"
 namespace crimson {
 // These prologues contain no RIP-relative instructions. Each trampoline copies
 // complete instructions and has its own unwind description; the native body keeps its
@@ -77,6 +78,60 @@ inline bool validateCacheGetter3663(const Image&im,U32 r){
         relative(im,r,0x60,0x64)==fallback;
 }
 
+// Resolve native dependencies through the verified owning call graph. A
+// duplicated generic helper elsewhere is not a reason to reject its exact,
+// independently referenced target. Function boundaries and unwind still match.
+inline bool linkedShape(const Image&im,U32 r,const Signature&s){
+    return r&&im.code(r,s.size)&&im.accessible(r,s.size)&&masked(im.base+r,s);
+}
+inline bool resolveDialogue3850(const Image&im,const Resolved&core,DialogueResolved&z,U32 update){
+    z.cacheLayout=2;z.update=update;z.updateEntry=LatestUpdateBytes;
+    z.updateLength=15;z.updateUnwind=NewUpdateTrampolineUnwind;
+    // The first three stores leave RSP/nonvolatile registers unchanged; use
+    // the existing 15-byte, zero-operation trampoline. The verified native
+    // update directly supplies the three routine destinations, not guessed RVAs.
+    z.current=relative(im,update,0xA7,0xAB);
+    z.advance=relative(im,update,0x11D,0x121);
+    z.finish=relative(im,update,0x148,0x14C);
+    if(!linkedShape(im,z.current,LatestCurrentSignature)||
+       !linkedShape(im,z.advance,LatestAdvanceSignature)||
+       !linkedShape(im,z.finish,LatestFinishSignature)||
+       !newCall(im,update,0x12E,z.current)||!newCall(im,z.advance,0x67,z.current)){
+        z.failure="3850 linked interaction update/current/advance/finish mismatch";return false;
+    }
+    z.database=relative(im,z.current,0x14,0x18);
+    U32 store=relative(im,z.current,0xF,0x13),fallback=relative(im,z.current,0x1B,0x1F);
+    if(!linkedShape(im,z.database,LatestDatabaseSignature)||
+       !store||!fallback||!im.accessible(store,8)||!im.accessible(fallback,8)||
+       !newCall(im,z.advance,0x3A,z.database)||!newCall(im,z.advance,0x1235,z.database)||
+       !newCall(im,z.advance,0x12AC,z.database)||!newCall(im,z.finish,0x2E,z.database)||
+       relative(im,z.advance,0x36,0x3A)!=store||relative(im,z.advance,0x1231,0x1235)!=store||
+       relative(im,z.advance,0x12A8,0x12AC)!=store||relative(im,z.finish,0x2A,0x2E)!=store||
+       relative(im,z.advance,0x42,0x46)!=fallback||relative(im,z.advance,0x123D,0x1241)!=fallback||
+       relative(im,z.advance,0x12B4,0x12B8)!=fallback||relative(im,z.finish,0x36,0x3A)!=fallback){
+        z.failure="3850 linked cache getter, store or default database references disagree";return false;
+    }
+    if(!newUnwind(im,update,LatestUpdateSignature.size,LatestUpdateUnwind,sizeof(LatestUpdateUnwind))||
+       !newUnwind(im,z.current,LatestCurrentSignature.size,LatestCurrentUnwind,sizeof(LatestCurrentUnwind))||
+       !newUnwind(im,z.advance,LatestAdvanceSignature.size,LatestAdvanceUnwind,sizeof(LatestAdvanceUnwind))||
+       !newUnwind(im,z.finish,LatestFinishSignature.size,LatestFinishUnwind,sizeof(LatestFinishUnwind))||
+       !newUnwind(im,z.database,LatestDatabaseSignature.size,LatestDatabaseUnwind,sizeof(LatestDatabaseUnwind))){
+        z.failure="3850 interaction function boundary or unwind changed";return false;
+    }
+    U32 world=relative(im,update,0x60,0x64),stop=relative(im,update,0x87,0x8B);
+    U32 invalidKey=relative(im,update,0x94,0x98),finished=relative(im,update,0x14E,0x152);
+    if(!world||!invalidKey||!finished||!im.accessible(world,8)||!im.accessible(invalidKey,4)||!im.accessible(finished,4)||
+       !im.code(stop,5)||im.base[stop]!=0xE9||!im.code(relative(im,stop,1,5),16)){
+        z.failure="3850 interaction data globals or voice-stop thunk changed";return false;
+    }
+    z.symbols[DialogueSymWorld]=world;z.symbols[DialogueSymGame]=core.symbols[Sym_GameManager];
+    z.symbols[DialogueSymRuleStore]=store;z.symbols[DialogueSymStopVoice]=stop;
+    z.symbols[DialogueSymInvalidVoiceKey]=invalidKey;z.symbols[DialogueSymFinishedResult]=finished;
+    z.symbols[DialogueSymDatabase]=z.database;z.symbols[DialogueSymAdvance]=z.advance;
+    z.symbols[DialogueSymCurrent]=z.current;z.symbols[DialogueSymFinish]=z.finish;
+    z.ready=true;z.failure=nullptr;return true;
+}
+
 inline bool resolveDialogue3479(const Image&im,const Resolved&core,DialogueResolved&z){
     z=DialogueResolved{};
     if(core.profile!=1){z.failure="updated dialogue profile not active";return false;}
@@ -84,18 +139,22 @@ inline bool resolveDialogue3479(const Image&im,const Resolved&core,DialogueResol
     z.inputReady=validateSharedInput(im,core);
     if(!z.inputReady){z.failure="shared input event guards or hook ABI changed; cutscene route retained";return false;}
     U32 legacyUpdate=unique(im,NewUpdateSignature),patchUpdate=unique(im,PatchUpdateSignature);
-    if((legacyUpdate!=0)==(patchUpdate!=0)){
+    U32 latestUpdate=unique(im,LatestUpdateSignature);
+    if((legacyUpdate!=0)+(patchUpdate!=0)+(latestUpdate!=0)!=1){
         z.failure="interaction update absent or ambiguous; independent routes retained";return false;
     }
+    if(latestUpdate)return resolveDialogue3850(im,core,z,latestUpdate);
     const bool patch=patchUpdate!=0;
     z.cacheLayout=patch?1:0;z.update=patch?patchUpdate:legacyUpdate;
     z.updateEntry=patch?PatchUpdateBytes:NewUpdateBytes;
     z.updateUnwind=patch?PatchUpdateTrampolineUnwind:NewUpdateTrampolineUnwind;
     z.updateLength=patch?16:15;
-    z.advance=unique(im,patch?PatchAdvanceSignature:NewAdvanceSignature);
-    z.current=unique(im,patch?PatchCurrentSignature:NewCurrentSignature);
-    z.finish=unique(im,patch?PatchFinishSignature:NewFinishSignature);
-    if(!z.advance||!z.current||!z.finish){z.failure="interaction native shapes absent or ambiguous";return false;}
+    z.advance=relative(im,z.update,patch?0x118:0x11D,patch?0x11C:0x121);
+    z.current=relative(im,z.update,patch?0xA2:0xA7,patch?0xA6:0xAB);
+    z.finish=relative(im,z.update,patch?0x143:0x148,patch?0x147:0x14C);
+    if(!linkedShape(im,z.advance,patch?PatchAdvanceSignature:NewAdvanceSignature)||
+       !linkedShape(im,z.current,patch?PatchCurrentSignature:NewCurrentSignature)||
+       !linkedShape(im,z.finish,patch?PatchFinishSignature:NewFinishSignature)){z.failure="interaction native shapes absent or ambiguous";return false;}
     U32 database=relative(im,z.current,patch?0xE:0xD,patch?0x12:0x11);
     U32 finishDB=relative(im,z.finish,patch?0x3C:0x33,patch?0x40:0x37);
     if(!database||database!=finishDB||

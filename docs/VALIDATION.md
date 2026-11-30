@@ -1,73 +1,69 @@
-# Validation — 2.0.3
+# Validation — 2.0.4
 
-## Offline candidate
+## Release validation
 
-Build ID: **`2.0.3-update-resilience-r1`**.
-Target executable file version: **1.0.0.3663**.
-SHA-256: `8be67178d9b9a149c361a731051665e0ba4d441e250ae1dfe645bd6e524345c8`.
-PE timestamp: `0x6AF5D198`; image size: `0x144E9000`.
+Build ID: **`2.0.4-relocation-and-cache-r1`**.
+Target executable file version: **1.0.0.3850**.
+SHA-256: `08d72c2b1a7c938c50ff17b328b7f6719ccf84cefd58c67ae8d0e68676a4f954`.
+PE timestamp: `0x6B0D18E9`; image size: `0x142F3000`.
 
-The game executable is a local test input only and is not distributed. The complete Windows game was not launched. This candidate needs in-game confirmation. No GitHub commit, push, tag or release is part of this offline work.
+The executable is a local test input, not distributed. The complete Windows game was not launched by the test harnesses. The maintainer subsequently confirmed the 2.0.4 test build works in game on 1.0.0.3850. No new diagnostic pair or route-specific observations accompanied that confirmation. The release preserves the exact tested ASI.
 
-## Compatibility break
+## Root cause and changes
 
-The modern cinematic Interaction, Appearance and keyguide binding/cache functions retain their previous validated shapes. The input handler changed outside its native Skip branch; its Skip branch moved, and several interaction-dialogue functions and sequence internals changed. Version 2.0.2 required a complete input-handler match during core startup, so that unrelated change prevented otherwise compatible cutscene hooks from installing.
+Two VEX-encoded RIP-relative float loads in the otherwise unchanged cinematic appearance function had incomplete masks: each fourth displacement byte was still fixed to the old binary. Both displacement high bytes changed in 3850. Consequently 2.0.3 rejected valid cinematic code at startup. These masks are corrected, with a repeated-reference consistency check for the shared duration and game manager. The full reviewed instruction bodies otherwise match after normalization. This is distinct from a changed hook ABI or renamed PE section.
 
-The 3663 dialogue cache has a different native getter and loaded-record layout. Its getter has three chained unwind fragments rather than one contiguous function record. The dialogue-update entry also changed: copying 15 bytes would split its final `push r12` instruction. The new trampoline copies all 16 bytes through that instruction and uses the corresponding unwind record. The game still owns hold duration, bindings, UI rendering and native transitions.
+The new interaction-dialogue update, current-entry, advancement, completion and cache getter genuinely changed. The 3850 cache holds already-loaded database pointers at offset `0x20` in 48-byte entries; the table and count reside at store offsets `0x18` and `0x20`. The new reader observes only loaded records and does not invoke the lazy loader from UI callbacks. The new update entry's first 15 bytes home arguments without modifying RSP or nonvolatile registers. The existing zero-operation unwind trampoline is suitable for this entry; the 3663 16-byte trampoline remains separate.
 
-## Update-resilience changes
+## Stronger update tolerance
 
-**Cutscene validation is scoped to the relevant native action.** The exact 52-byte Skip block is uniquely found across executable sections. Both native guide comparisons, event phase, the call to validated Appearance, and branch destinations are checked. All exit jumps must agree with the containing native function's exact epilogue. This does not use a guessed address, a first-match fallback, a similarity threshold, or a blanket executable-version allowance.
+- **Instruction-aware signature masks.** All 26 stored modern function masks are audited using GNU objdump in the game-file-free suite. External RIP-relative and relative control-flow operands must have all four bytes masked; internal branches, object fields and unrelated immediates remain exact. The audit checks the four deliberately relaxed input branch displacements against the separately validated input contract. The mod itself does not require objdump or a disassembler at runtime. This prevents partial-displacement masks from silently reappearing in future maintenance.
+- **Linked native dependencies.** The modern dialogue resolver follows validated update calls to current, advance and finish, and checks their complete masked shapes, native boundaries and unwind metadata. It also verifies shared cache/store/fallback references. The sequence resolver follows the actual native input call to its actor helper, sequence endpoint and completion thunk. A duplicate unreferenced helper body no longer disables an otherwise verified route. Core entry discovery still rejects ambiguous matches.
+- **Coordinated field shifts.** Both reviewed sequence families can tolerate bounded, consistent phase/result field changes across the Skip and finish methods and an aligned facade-member shift. All other instructions are exact after relocation normalization, and native helper and completion links and unwind records still must match. The mod never dereferences those bookkeeping members. An inconsistent shift disables only the sequence route. Existing keyguide setter/reader field recovery is preserved.
+- **Isolated feature dependencies.** Existing core/optional separation remains in place: invalid NPC or sequence contracts need not disable a valid cinematic path. Invalid shared input preserves validated cinematic prompt support. Core widget identity, native mode, actual Skip branch, expected style, instruction and unwind safeguards remain mandatory. No guessed offsets, fuzzy signatures or arbitrary-address fallback.
 
-**Shared input and interaction advancement are separate dependencies.** Hooking input additionally requires the verified prologue, native event/type/member/active-state checks, bounded branch targets, common game-manager reference and full native unwind descriptor. An unavailable interaction update/cache does not disable separately validated sequencer input. Invalid optional routes do not remove otherwise validated core cutscene hooks. An invalid core/UI contract still disables core support rather than patching unknown code.
+The new code still relies on reviewed native instruction shapes, object contracts and hook ABIs. A future update changing those semantics may require a new profile. This is safer than blindly treating an unknown executable as compatible.
 
-**Small keyguide-layout shifts can be rediscovered.** Only the six action/family/subtype displacement operands in the complete setter and reader shapes may vary. The two methods must independently agree; fields must be aligned and in bounds, and family/subtype must follow the action pointer by the expected distances. Their call chain, action identities, fixed instructions, function boundaries, unwind data and runtime widget/style guards are still validated. A synthetic coordinated 16-byte field shift is exercised through the actual native setter/reader and compiled ASI; disagreement and invalid bounds are rejected.
+The source also includes `tools/inspect_compatibility.cpp`, a bounded, non-executing PE inspector that reuses the actual route resolvers. It provides a faster way to identify the failing native contract when a new executable arrives, without requiring repeated gameplay diagnostic builds.
 
-**Changed interaction and sequence functions use reviewed exact patterns.** The new cache reader observes only already-loaded records; it does not invoke the native lazy loader from UI callbacks. The three cache-getter unwind fragments must agree with their parent. Interaction requests remain bounded, retain per-entry dispatch, expire on stale state, and stop at the native response-choice flag without selecting an answer. Sequence completion remains the game's native route, not the interaction advancement loop.
+## Execution and packaging results
 
-These changes address specific avoidable dependencies and provide tested graceful degradation. They do not make the mod update-proof: new code generation, changed input semantics, widget types, state layouts, or hook ABIs can still require an update.
-
-## Execution results
-
-| Executable reference | Compiled-ASI scenarios | Parsed matching JSON/log pairs |
+| Executable file version | Compiled-ASI scenarios passed | Matching JSON/log pairs |
 | --- | ---: | ---: |
-| 1.0.0.3663 | 46 | 46 |
-| 1.0.0.3479 | 46 | 46 |
+| 1.0.0.3850 | 52 | 52 |
+| 1.0.0.3663 | 52 | 52 |
+| 1.0.0.3479 | 52 | 52 |
 | 1.0.0.2949 | 59 | 56 |
 | 1.0.0.2944 | 59 | 56 |
 
-Total: **210 compiled-ASI scenarios and 204 matched diagnostic pairs**. The three intentional no-output cases in each old-reference suite do not create reports. Exact executable hashes are verified before the native harness runs.
+All five executable SHA-256 hashes matched the reference manifest. **274 compiled-ASI scenarios, 268 paired reports and four additional native-harness runs passed with zero failures (278 total cases).** The six intentional no-output cases from the old suites do not generate diagnostic pairs. Each original-reference native harness passed 8,087 cutscene assertions (303 prompt repairs verified) and 704 NPC-dialogue assertions.
 
-On both modern references, keyguide fixtures invoke the native binding setter and cache reader; they do not create action fields by copying the mod's assumed offsets. The core success case covers 51 activation/appearance repairs, 50 hide/reappear cycles, native deactivation, and hold/cache preservation. The native completed-hold path is exercised for cutscenes and for sequence modes 0 and 2, with final actor/sequence effects mocked.
+On 3850, the core success scenario passed **18,108 assertions**, including native keyguide initialization, 51 cutscene repairs, 50 hide/reappear cycles and deactivation. Native input and the sequence actor-helper dispatch were exercised for normal cutscenes and both fixed-row dialogue modes, with downstream effects mocked. Interaction tests execute actual native cache lookup/current-entry/advance/update methods, including ordered events, response-choice stops, stale/changed contexts, and 100 entries across seven bounded updates. Invalid cache fixtures fail closed. The actual sequence endpoint is validated statically but its final effects are mocked.
 
-Modern interaction tests execute native cache/current-entry/update/advance routines, normal completion dispatch, three ordered per-entry events, a response-choice stop, stale/changed requests, an existing-choice guard and 100 dialogue entries across seven bounded updates. Empty, excessive-count and unreadable cache fixtures are rejected. The native choice-wait instruction executes; downstream choice UI rendering is bypassed by a test-only jump to the native journal path. The production ASI does not perform that test-only patch.
+New regression scenarios on each of the three modern references:
 
-Fault tests mutate unrelated input bytes, interaction-update code, sequence code and the shared input guard independently. They verify the intended remaining hook count and route availability. A corrupted input guard permits only core prompt testing; that deliberately corrupted native input is not executed. Changed/ambiguous UI or keyguide code, wrong bindings, locked styles, allocation and unwind-registration failures remain rejection cases.
+- Relocate the two appearance-duration references across different high displacement bytes: cutscenes and independently validated dialogue remain available.
+- Relocate only one of those references: core activation is rejected.
+- Duplicate unreferenced interaction-current and sequence-helper function bodies: the verified native call targets continue to work.
+- Shift the sequence phase/result/facade fields coherently: validated native hold forwarding remains available.
+- Shift only one phase reference: sequence support is rejected; native NPC dialogue remains available.
 
-Each older-reference suite additionally passes **8,087 cutscene assertions**, including 300 hide/reappear cycles, and **704 interaction-dialogue assertions**.
+The sequence-layout shift tests exercise the compiled resolver, input and dispatch to the mocked final endpoint, not the execution of modified native sequence-completion internals.
 
-## Build, tooling and packaging
+**61 game-file-free tooling tests**, including all 26 modern signature masks, passed. Synthetic PE/image scanner tests passed **24,095 assertions**, including 12,000 deterministic comparisons against the exhaustive search oracle. The read-only inspection tool verified all five reference executables and rejected empty and truncated input. Source allowlist, PE version and imports, repeat build identity, harness compilation, ZIP CRC/member checksums and artwork preservation passed. An independently extracted source archive rebuilt the exact same ASI with LLVM 17.
 
-- **56 game-file-free Python/tooling tests**.
-- Synthetic PE/scanner coverage: **24,095 assertions**, including 12,000 comparisons with an exhaustive masked-scan oracle.
-- PE version/import/section validation; two matching builds with the same compiler; six native harnesses compiled with warnings treated as errors.
-- Source allowlist, archive contents/CRC/SHA-256 checks and unchanged PNG byte/storage checks.
-- Independent source-archive extraction and rebuild reproduced the delivered ASI byte-for-byte.
-
-Delivered ASI: **200,704 bytes**, SHA-256 `9eb1fcd3395e62e547a96194b0b139cda8c0572bf128b3abaea23fcda02759b6`.
-
-Local compilation uses LLVM 17; a different compiler version is not assumed to produce an identical binary. `BUILD_INFO.json` and the delivered checksum manifest record the actual build. No hosted GitHub workflow was triggered for this offline candidate.
+Delivered ASI: **226,816 bytes**, SHA-256 `68c33c426d5512de36de73022c6930ba8cf4a80fa022a3fe5149ccd8ba32d732`. Local build uses LLVM 17; different toolchains are not assumed to produce identical bytes. No hosted CI or publication workflow was triggered.
 
 ## Unwind and test boundaries
 
-The input trampoline saves RBX then pushes four nonvolatile registers. The new dialogue-update trampoline also pushes four registers, but its RBX home slot and copied length differ. The partial-prologue unit model checks every instruction offset and a body offset, using a fixed establisher-frame base for SAVE operations and adjusting RSP only for completed PUSH operations. RBX saves are described at the completed copied frame; before that point RBX remains unmodified. This models the documented unwind rules, not an actual Windows kernel unwind.
+The input trampoline saves RBX then pushes four nonvolatile registers. The 3663 dialogue-update trampoline also pushes four registers, but its RBX home slot and copied length differ. The 3479 and 3850 dialogue-update entries only home arguments and leave RSP and nonvolatile registers unchanged across their 15-byte copied entries. The partial-prologue unit model checks every instruction offset and a body offset, using a fixed establisher-frame base for SAVE operations and adjusting RSP only for completed PUSH operations. RBX saves are described at the completed copied frame; before that point RBX remains unmodified. This models the documented unwind rules, not an actual Windows kernel unwind.
 
 Reference semantics: Microsoft x64 exception handling documentation and the .NET AMD64 unwinder implementation. No live Windows loader, kernel, renderer, physical input device or audio system is exercised by these Linux tests. Actor acquisition/handle release, voice stopping, final conversation/sequence completion and quest-event recipients use explicit mocks. Tests verify dispatch and event ordering, not complete quest consequences or rendered pixels. Sequence-specific response choices remain controlled by the game's native sequence logic.
 
-The new target has not yet been confirmed in game. Previous user confirmation of the 2.0.2 keyguide fix applies to file version 1.0.0.3479, not this new candidate. Epic-store runtime compatibility is not claimed without its actual executable/run.
+The maintainer confirmed this build works in game on 1.0.0.3850. Earlier in-game confirmation of the 2.0.2 keyguide fix applies to file version 1.0.0.3479. Epic-store runtime compatibility is not claimed without its actual executable/run.
 
 ## Diagnostics
 
-Both files identify build **`2.0.3-update-resilience-r1`**. In addition to existing per-route counters, the resolver reports the native input owner/length, Skip helper, shared-input validation and installation status, selected dialogue cache layout, and copied dialogue-update entry length. `enabled` describes that route, not every route in the mod.
+Both files identify build **`2.0.4-relocation-and-cache-r1`**. In addition to existing per-route counters, the resolver reports the native input owner/length, Skip helper, shared-input validation and installation status, selected dialogue cache layout, and copied dialogue-update entry length. `enabled` describes that route, not every route in the mod.
 
 The two files must agree on build ID, session and revision. Native style checks and forwarded holds are not proof of visible prompts or completed quests. No live object addresses or private installation paths are added to public diagnostics.

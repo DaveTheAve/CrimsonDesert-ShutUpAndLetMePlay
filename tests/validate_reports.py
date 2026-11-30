@@ -94,7 +94,7 @@ def main() -> None:
         checks = {p.parent.name: json.loads(p.read_text()) for p in reports}
         disabled = {"new_shape","new_ambiguous","allocation","unwind","new_binding_shape",
                     "new_binding_link","new_binding_ambiguous","new_cache_shape","new_binding_unwind",
-                    "invalid_layout_bound","invalid_layout_alignment","new_skip_target","new_skip_ambiguous"}
+                    "invalid_layout_bound","invalid_layout_alignment","new_skip_target","new_skip_ambiguous","duration_link_disagree"}
         for name,obj in checks.items():
             run=obj["runtime"];d=obj["npc_dialogue"];q=obj["sequencer_dialogue"];r=obj["resolver"]
             if name in disabled:
@@ -103,11 +103,11 @@ def main() -> None:
                 continue
             assert obj["status"]=="active" and r["native_profile"]==1
             assert d["enabled"]==(0 if name in {"resilience_dialogue","resilience_input_guard","resilience_both_optional"} else 1)
-            assert q["enabled"]==(0 if name in {"resilience_sequence","resilience_input_guard","resilience_both_optional"} else 1)
+            assert q["enabled"]==(0 if name in {"resilience_sequence","sequence_layout_disagree","resilience_input_guard","resilience_both_optional"} else 1)
             assert r["input_hook_enabled"]==(0 if name in {"resilience_input_guard","resilience_both_optional"} else 1)
             layout=[r[k] for k in ("keyguide_action_offset","keyguide_family_offset","keyguide_subtype_offset")]
             assert layout==([0x1D8,0x1E0,0x1E1] if name=="adaptive_layout" else [0x1E8,0x1F0,0x1F1])
-            if name in {"new_success","new_input_changed","adaptive_layout","resilience_input_guard"}:
+            if name in {"new_success","new_input_changed","adaptive_layout","resilience_input_guard","relocated_duration"}:
                 assert run["appearance_repairs"]==run["native_style_state_verified"]==51
                 assert run["preactivation_unlocks"]==run["initial_input_shows"]==run["interaction_disable_cleanup"]==51
                 assert run["appearance_view_blocks"]==run["safety_gate_blocks"]==1
@@ -122,7 +122,7 @@ def main() -> None:
                 style=name=="new_style_guard"
                 assert run["appearance_view_blocks"]==(0 if style else 1)
                 assert run["appearance_style_blocks"]==(1 if style else 0)
-            if name in {"modern_success","modern_events","modern_budget","resilience_sequence"}:
+            if name in {"modern_success","modern_events","modern_budget","resilience_sequence","modern_linked_duplicate","sequence_layout_disagree"}:
                 assert d["accepted"]==d["completion_paths"]==1
                 assert d["progression_steps"]==(399 if name=="modern_budget" else 11)
                 assert d["guard_blocks"]==d["stalls"]==0
@@ -130,7 +130,7 @@ def main() -> None:
                 assert d["choice_stops"]==1 and d["completion_paths"]==0
             if name in {"modern_stale","modern_changed","modern_waiting","modern_cache_empty","modern_cache_count","modern_cache_unreadable"}:
                 assert d["accepted"]==d["progression_steps"]==d["completion_paths"]==0
-            if name in {"route_mode0","route_mode2","resilience_dialogue"}:
+            if name in {"route_mode0","route_mode2","resilience_dialogue","route_linked_duplicate","sequence_layout_shift"}:
                 assert q["hold_completions_forwarded"]==q["mode_changes_after_native_input"]==1
                 assert d["accepted"]==0
             if name in {"route_no_actor","route_type_rejected"}:

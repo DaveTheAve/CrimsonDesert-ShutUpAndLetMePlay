@@ -14,13 +14,38 @@ static void segvHandler(int signal,siginfo_t*info,void*ctx){
  void*bt[48];int count=backtrace(bt,48);backtrace_symbols_fd(bt,count,2);_exit(128+signal);
 }
 
-static bool modern3663=false;
+static bool modern3663=false,modern3850=false;
 static DialogueResolved actualDialogue;
 static SequencerResolved actualSequence;
 static U32 actualAppearance=0;
 // Reviewed reference-only helper RVAs for isolated mocks. Runtime resolution
 // never uses this table or an executable/version whitelist.
 static U32 referenceHelper(U32 old){
+    if(modern3850){
+        switch(old){
+            case 0x149DE20:return 0x1568D40;
+            case 0x30C5540:return 0x328B180;
+            case 0x3D76C0:return 0x3E6C00;
+            case 0xE43F80:return 0xEDF4A0;
+            case 0x30B31F0:return 0x3278C70;
+            case 0x30C5C10:return 0x328B850;
+            case 0xE44E80:return 0xEE04D0;
+            case 0xE432B0:return 0xEDE7D0;
+            case 0xE433B0:return 0xEDE8D0;
+            case 0xE42F00:return 0xEDE420;
+            case 0x717660:return 0x77D3A0;
+            case 0xE41310:return 0xEDC8C0;
+            case 0xE42500:return 0xEDDAB0;
+            case 0x38933C0:return 0x3A72B70;
+            case 0x3896A70:return 0x3A76D70;
+            case 0x38974A0:return 0x3A77790;
+            case 0xE4A770:return 0xEE5BC0;
+            case 0xE434C0:return 0xEDE9E0;
+            case 0xE43100:return 0xEDE620;
+            case 0xE45D30:return 0xEE1380;
+            default:throw std::runtime_error("unknown 3850 isolated helper");
+        }
+    }
     if(!modern3663)return old;
     switch(old){
         case 0x149DE20:return 0x14DE770;
@@ -254,15 +279,15 @@ int main(int argc,char**argv){try{
     bool guarded=scenario=="new_bad_action"||scenario=="new_null_action"||
         scenario=="new_unreadable_action"||scenario=="new_neighbor_action"||
         scenario=="new_bad_guide_type"||scenario=="new_style_guard";
-    bool modernNPC=scenario.rfind("modern_",0)==0||scenario=="resilience_sequence";
-    bool modernSEQ=scenario.rfind("route_",0)==0||scenario=="resilience_dialogue"||scenario=="resilience_both_optional";
+    bool modernNPC=scenario.rfind("modern_",0)==0||scenario=="resilience_sequence"||scenario=="sequence_layout_disagree";
+    bool modernSEQ=scenario.rfind("route_",0)==0||scenario=="resilience_dialogue"||scenario=="resilience_both_optional"||scenario=="sequence_layout_shift"||scenario=="route_linked_duplicate";
     bool adaptive=scenario=="adaptive_layout";
     U32 expectedHooks=scenario=="resilience_dialogue"?3:((scenario=="resilience_input_guard"||scenario=="resilience_both_optional")?2:4);
-    bool expectSuccess=modernNPC||modernSEQ||adaptive||scenario=="resilience_input_guard"||scenario=="new_input_changed"||scenario=="new_success"||scenario=="new_pause_hidden"||guarded;
+    bool expectSuccess=modernNPC||modernSEQ||adaptive||scenario=="relocated_duration"||scenario=="resilience_input_guard"||scenario=="new_input_changed"||scenario=="new_success"||scenario=="new_pause_hidden"||guarded;
     CHECK(expectSuccess||scenario=="new_shape"||scenario=="new_ambiguous"||
           scenario=="allocation"||scenario=="unwind"||scenario=="new_input_changed"||
           scenario=="new_binding_shape"||scenario=="new_binding_link"||scenario=="new_binding_ambiguous"||
-          scenario=="new_cache_shape"||scenario=="new_binding_unwind"||scenario=="invalid_layout_bound"||scenario=="invalid_layout_alignment"||scenario=="new_skip_target"||scenario=="new_skip_ambiguous");
+          scenario=="new_cache_shape"||scenario=="new_binding_unwind"||scenario=="invalid_layout_bound"||scenario=="invalid_layout_alignment"||scenario=="new_skip_target"||scenario=="new_skip_ambiguous"||scenario=="duration_link_disagree");
     auto game=loadPE(argv[1],false);
     base=game->b;
     CHECK(parseImage(base,behavior.image));
@@ -273,9 +298,9 @@ int main(int argc,char**argv){try{
     SequencerResolved sr;
     CHECK(resolveDialogue3479(behavior.image,behavior.resolved,dr));
     CHECK(resolveSequencer3479(behavior.image,dr,sr));
-    modern3663=dr.cacheLayout==1;actualDialogue=dr;actualSequence=sr;
-    CHECK(behavior.resolved.interaction==(modern3663?0x124FDF0u:0x12145E0u));
-    CHECK(behavior.resolved.appearance==(modern3663?0x124FB80u:0x1214370u));
+    modern3663=dr.cacheLayout==1;modern3850=dr.cacheLayout==2;actualDialogue=dr;actualSequence=sr;
+    CHECK(behavior.resolved.interaction==(modern3850?0x12CDC70u:modern3663?0x124FDF0u:0x12145E0u));
+    CHECK(behavior.resolved.appearance==(modern3850?0x12CDA00u:modern3663?0x124FB80u:0x1214370u));
     actualAppearance=behavior.resolved.appearance;
     actualSequencerState=sr.symbols[SequencerSymStateFacade];
     put32(base+behavior.resolved.symbols[Sym_AppearStyle],0x4321);
@@ -294,6 +319,35 @@ int main(int argc,char**argv){try{
     workerSimulation=modernNPC?testModernDialogue:modernSEQ?testModernSequence:(guarded||scenario=="new_pause_hidden")?testRejectedCurrentGuide:(expectSuccess?testCurrentHooks:nullptr);
     // Corrupt a validated native function or create an ambiguous code copy.
     // No hooks may install in either case, even when older signatures exist.
+    // Independently verified relocation fields may move; the two native duration
+    // references must still point to the same readable value.
+    if(scenario=="relocated_duration"||scenario=="duration_link_disagree"){
+        U32 old=behavior.resolved.symbols[Sym_AppearanceDuration];
+        U32 target=0x13001000u;CHECK(behavior.image.range(target,4));
+        CHECK(((target-(actualAppearance+0xDE))^(old-(actualAppearance+0xDE)))&0xFF000000u);
+        put32(base+target,u32(base+old));
+        put32(base+actualAppearance+0xDA,target-(actualAppearance+0xDE));
+        if(scenario=="relocated_duration"){
+            put32(base+actualAppearance+0x159,target-(actualAppearance+0x15D));
+            behavior.resolved.symbols[Sym_AppearanceDuration]=target;
+        }
+    }
+    // Linked native targets remain unambiguous even when another generic body
+    // has identical bytes: the actual call and target unwind are authoritative.
+    if(scenario=="modern_linked_duplicate"||scenario=="route_linked_duplicate"){
+        U32 r=scenario=="modern_linked_duplicate"?dr.current:behavior.resolved.skipHelper;
+        U32 n=scenario=="modern_linked_duplicate"?(modern3850?LatestCurrentSignature.size:modern3663?PatchCurrentSignature.size:NewCurrentSignature.size):NewSequenceHelperSignature.size;
+        U32 duplicate=0x13000000u;CHECK(behavior.image.code(duplicate,n));
+        std::memcpy(base+duplicate,base+r,n);
+    }
+    // Only coordinated bookkeeping shifts across the two native methods pass.
+    if(scenario=="sequence_layout_shift"||scenario=="sequence_layout_disagree"){
+        put32(base+sr.skip+0x100,u32(base+sr.skip+0x100)+0x10);
+        if(scenario=="sequence_layout_shift"){
+            put32(base+sr.skip+0x1E8,u32(base+sr.skip+0x1E8)+8);
+            for(U32 off:{0x10Cu,0x1A7u,0x1B4u,0x1BFu})put32(base+sr.finish+off,u32(base+sr.finish+off)+0x10);
+        }
+    }
     if(scenario=="resilience_dialogue"||scenario=="resilience_both_optional")base[dr.update+0x40]^=1;
     if(scenario=="resilience_sequence"||scenario=="resilience_both_optional")base[sr.skip+0x50]^=1;
     if(scenario=="resilience_input_guard")base[dr.input+0x85]^=1;
@@ -374,7 +428,7 @@ int main(int argc,char**argv){try{
     }
     if(scenario=="resilience_input_guard"||scenario=="resilience_both_optional")
         CHECK(report.find("\"input_hook_enabled\": 0")!=std::string::npos);
-    if(scenario=="resilience_sequence"){
+    if(scenario=="resilience_sequence"||scenario=="sequence_layout_disagree"){
         CHECK(report.find("\"npc_dialogue\": {\n    \"enabled\": 1")!=std::string::npos);
         CHECK(report.find("\"sequencer_dialogue\": {\n    \"enabled\": 0")!=std::string::npos);
     }

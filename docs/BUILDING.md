@@ -19,14 +19,14 @@ was not executed on Windows in this validation environment.
 
 ## Game-file-free checks
 
-With g++ installed:
+With g++ and GNU binutils (`objdump`) installed:
 
 ```bash
 bash tools/ci.sh
 ```
 
 This checks the source inventory, builds twice, compares the ASIs, verifies PE
-metadata, runs Python/tooling tests, compiles six native harnesses and checks
+metadata, runs Python/tooling tests (including the instruction-mask audit), compiles native harnesses and checks
 the generated archives. It also executes synthetic PE/multi-section scanner tests without game files. It does not execute the game or publish anything.
 
 ## Local native execution tests
@@ -39,7 +39,7 @@ bash tests/run_tests.sh "/outside/the/source/CrimsonDesert.exe"
 
 The script verifies the executable hash before executing isolated reviewed
 routines. It never calls the game's entry point. Reference file version:
-**1.0.0.2944**, **1.0.0.2949**, **1.0.0.3479**, or **1.0.0.3663**. The original reference SHA-256 is:
+**1.0.0.2944**, **1.0.0.2949**, **1.0.0.3479**, **1.0.0.3663**, or **1.0.0.3850**. The original reference SHA-256 is:
 
 `6d348be9d52f81bd35cf7c55e73a5dbfc96cc8268438387c91f7f62c82381fa7`
 
@@ -78,8 +78,23 @@ ZIP goes into the game directory.
 
 ## Modern executable regression coverage
 
-The 3479 and 3663 references run the scenario list in `tests/modern_scenarios.json` through `updated_compiled_harness.cpp`. Keyguides are initialized by the executable's native binding/cache methods. The modern fixture executes native cutscene input and appearance, dialogue progression, and choice-wait paths; final rendering, voice and actor/quest recipients remain mocks. The two older references use the existing isolation suite.
+The 3479, 3663 and 3850 references run the scenario list in `tests/modern_scenarios.json` through `updated_compiled_harness.cpp`. Keyguides are initialized by the executable's native binding/cache methods. The modern fixture executes native cutscene input and appearance, dialogue progression, and choice-wait paths; final rendering, voice and actor/quest recipients remain mocks. The two older references use the existing isolation suite.
 
-`New3479Signatures.h` and `New3663Signatures.h` contain reviewed native patterns. Modern cutscene startup validates the native Skip action and its owning function rather than requiring unrelated input-handler branches to remain byte-identical. Shared input-hook validation and the interaction-update resolver are separate. `Resolver.h` derives limited keyguide field shifts only when the matching native setter and reader agree. No fuzzy matching or runtime instruction guessing is used.
+`New3479Signatures.h`, `New3663Signatures.h` and `New3850Signatures.h` contain reviewed native patterns. Modern cutscene startup validates the native Skip action and its owning function rather than requiring unrelated input-handler branches to remain byte-identical. Shared input-hook validation and the interaction-update resolver are separate. `Resolver.h` derives limited keyguide field shifts only when the matching native setter and reader agree. No fuzzy matching or runtime instruction guessing is used.
 
-The current dialogue-update trampoline copies 16 complete instruction bytes and registers its own partial-prologue unwind record. Unit tests model register/stack recovery; a real Windows `RtlVirtualUnwind` execution remains outside this Linux suite.
+The 3663 dialogue-update trampoline copies 16 complete instruction bytes; the 3479 and 3850 entries use the independently checked 15-byte argument-home prelude. Each registers the appropriate unwind record. Unit tests model register/stack recovery; a real Windows `RtlVirtualUnwind` execution remains outside this Linux suite.
+
+## Maintaining modern signatures
+
+Run `python3 tools/check_signature_masks.py` after editing reviewed modern function patterns. The audit disassembles the stored reference bytes, checks complete external relocation operands, preserves internal branches and fields, and fails on undecodable or ambiguous operands. It never scans or executes the game, generates a runtime patch, or certifies an unknown native routine. New shapes still require native semantic, cross-reference, boundary and unwind review and isolated execution tests.
+
+### Inspect an updated executable without executing it
+
+On Linux x86-64, the maintenance inspector reuses the exact read-only runtime resolvers:
+
+```bash
+g++ -std=c++17 -O2 tools/inspect_compatibility.cpp -o .build/inspect_compatibility
+.build/inspect_compatibility "/path/to/CrimsonDesert.exe"
+```
+
+It prints the cutscene, shared input, NPC and sequence contract statuses, and individual modern core-anchor failures if needed. It reads PE headers and sections into bounded non-executable memory and never loads or calls game code. Exit codes: 0 = all routes verified statically, 1 = at least one route unverified, 2 = input rejected. Static verification is not an in-game result; changed ABI or unsafe memory must still fail closed in the mod.

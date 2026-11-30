@@ -44,5 +44,11 @@
   "invalid_layout_bound",
   "invalid_layout_alignment",
   "new_skip_target",
-  "new_skip_ambiguous"
+  "new_skip_ambiguous",
+  "relocated_duration",
+  "duration_link_disagree",
+  "modern_linked_duplicate",
+  "route_linked_duplicate",
+  "sequence_layout_shift",
+  "sequence_layout_disagree"
 ]

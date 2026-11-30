@@ -5,6 +5,7 @@ static U32 modernFinishes=0,modernVoiceStops=0;
 static std::vector<U32> modernEvents;
 static U8*modernState=nullptr;
 static void* NATIVE_ABI modernLookup(void*){return nullptr;}
+static bool NATIVE_ABI latestCacheReady(void*){return scenario.rfind("modern_cache_",0)!=0;}
 static void NATIVE_ABI modernDispatch(void*,void*,void*,void*,void*,U32*entry,void*,void*,void*,void*,void*){
     CHECK(entry);modernEvents.push_back(*entry);
 }
@@ -23,7 +24,10 @@ struct ModernDialogueFixture {
     std::array<U8,0x70*200>entries{};
     std::array<U8,0x30*3>lines{};
     std::array<U8,24*16>journal{};
-    std::array<U8,24>cache{};
+    std::array<U8,48>cache{};
+    std::array<U8,0x40>cacheOwner{};
+    std::array<U8,0x200>fallbackDatabase{};
+    std::array<U8,0x90>fallbackRecord{};
     U32 result=999;
     explicit ModernDialogueFixture(U32 count=3):ui(3){
         regions.push_back({(U8*)this,sizeof(*this)});
@@ -35,7 +39,13 @@ struct ModernDialogueFixture {
         set(ui.manager.data(),0x90,state.data());
         set(state.data(),0x1228,voice.data());state[0x10B6]=3;
         set(base,actualDialogue.symbols[DialogueSymRuleStore],store.data());
-        if(modern3663){set(store.data(),0x20,cache.data());put32(store.data()+0x28,1);set(cache.data(),8,database.data());}
+        if(modern3850){
+            // The actual 3850 getter sees a valid owner with loading disabled.
+            set(store.data(),8,cacheOwner.data());set(store.data(),0x18,cache.data());
+            put32(store.data()+0x20,1);set(cache.data(),0x20,database.data());
+            set(fallbackDatabase.data(),0x110,fallbackRecord.data());put32(fallbackDatabase.data()+0x118,1);
+            set(base,relative(behavior.image,actualDialogue.current,0x1B,0x1F),fallbackDatabase.data());
+        }else if(modern3663){set(store.data(),0x20,cache.data());put32(store.data()+0x28,1);set(cache.data(),8,database.data());}
         else{set(store.data(),0x58,cache.data());put32(store.data()+8,1);set(cache.data(),0,database.data());}
         set(database.data(),0x110,record.data());put32(database.data()+0x118,1);put32(database.data()+0x11C,1);
         set(record.data(),0x48,entries.data());put32(record.data()+0x50,count);put32(record.data()+0x54,count);
@@ -55,29 +65,37 @@ struct ModernDialogueFixture {
 };
 static void testModernDialogue(){
     prepareNativeKeyguides();
-    for(auto r:{std::pair<U32,U32>{actualDialogue.update,modern3663?PatchUpdateSignature.size:NewUpdateSignature.size},
-         {actualDialogue.advance,modern3663?PatchAdvanceSignature.size:NewAdvanceSignature.size},
-         {actualDialogue.current,modern3663?PatchCurrentSignature.size:NewCurrentSignature.size},
-         {actualDialogue.database,modern3663?PatchDatabaseSignature.size:NewDatabaseSignature.size}})
+    for(auto r:{std::pair<U32,U32>{actualDialogue.update,modern3850?LatestUpdateSignature.size:modern3663?PatchUpdateSignature.size:NewUpdateSignature.size},
+         {actualDialogue.advance,modern3850?LatestAdvanceSignature.size:modern3663?PatchAdvanceSignature.size:NewAdvanceSignature.size},
+         {actualDialogue.current,modern3850?LatestCurrentSignature.size:modern3663?PatchCurrentSignature.size:NewCurrentSignature.size},
+         {actualDialogue.database,modern3850?LatestDatabaseSignature.size:modern3663?PatchDatabaseSignature.size:NewDatabaseSignature.size}})
         runtimeGame->executable(r.first,r.second);
     stub(*runtimeGame,actualDialogue.finish,(void*)modernFinish);
     stub(*runtimeGame,actualDialogue.symbols[DialogueSymStopVoice],(void*)modernStop);
-    stub(*runtimeGame,modern3663?0x3DB010:0x3DD7E0,(void*)modernLookup);
+    if(modern3850){
+        stub(*runtimeGame,relative(behavior.image,actualDialogue.database,0x27,0x2B),(void*)latestCacheReady);
+        stub(*runtimeGame,relative(behavior.image,actualDialogue.advance,0x11FC,0x1200),(void*)modernLookup);
+        stub(*runtimeGame,relative(behavior.image,actualDialogue.advance,0x121A,0x121E),(void*)modernLookup);
+        stub(*runtimeGame,relative(behavior.image,actualDialogue.advance,0x1287,0x128B),(void*)modernDispatch);
+    }else{
+        stub(*runtimeGame,modern3663?0x3DB010:0x3DD7E0,(void*)modernLookup);
     stub(*runtimeGame,modern3663?0x4FF910:0x4DAE40,(void*)modernLookup);
     stub(*runtimeGame,modern3663?0xD66740:0xD2C8D0,(void*)modernDispatch);
+    }
     if(scenario=="modern_choice"){
         // Bypass ONLY choice rendering after the actual wait-flag write.
-        U32 from=modern3663?0x69CDB4:0x670437,to=modern3663?0x69DC36:0x6712B8;
+        U32 from=modern3850?actualDialogue.advance+0x32C:modern3663?0x69CDB4:0x670437,to=modern3850?actualDialogue.advance+0x11C7:modern3663?0x69DC36:0x6712B8;
         CHECK(base[from-4]==0xC6&&base[from-3]==0x46&&base[from-2]==0x5D&&base[from-1]==1);
+        if(modern3850)CHECK(base[from-5]==0x41);
         runtimeGame->executable(from,14);jump(base+from,base+to);
     }
     ModernDialogueFixture f(scenario=="modern_budget"?100:3);
     if(scenario=="modern_choice")put32(f.entries.data()+0x48,1);
     if(scenario=="modern_events")for(U32 i=0;i<3;++i)f.entries[i*0x70+0x38]=1;
     if(scenario.rfind("modern_cache_",0)==0)put32(f.ui.view.data()+0x230,0);
-    if(scenario=="modern_cache_empty")set(f.cache.data(),modern3663?8:0,nullptr);
-    if(scenario=="modern_cache_count")put32(f.store.data()+(modern3663?0x28:8),1000001);
-    if(scenario=="modern_cache_unreadable")set(f.store.data(),modern3663?0x20:0x58,(void*)1);
+    if(scenario=="modern_cache_empty")set(f.cache.data(),modern3850?0x20:modern3663?8:0,nullptr);
+    if(scenario=="modern_cache_count")put32(f.store.data()+(modern3850?0x20:modern3663?0x28:8),1000001);
+    if(scenario=="modern_cache_unreadable")set(f.store.data(),modern3850?0x18:modern3663?0x20:0x58,(void*)1);
     CHECK(f.update()==&f.result&&f.result==0);f.show();
     if(scenario.rfind("modern_cache_",0)==0){
         CHECK(f.ui.guides[1].wrapper[0xBE]&&!f.ui.appears(1));f.press();f.update();

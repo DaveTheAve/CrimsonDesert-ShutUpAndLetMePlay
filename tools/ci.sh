@@ -3,7 +3,7 @@
 set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-for tool in clang-cl lld-link python3 g++; do
+for tool in clang-cl lld-link python3 g++ objdump; do
   command -v "$tool" >/dev/null || { printf 'Missing tool: %s\n' "$tool" >&2; exit 1; }
 done
 if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
@@ -19,6 +19,14 @@ cmp ShutUpAndLetMePlay.asi .build/reproducibility.asi
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 # Compile the harnesses without executing game-dependent tests.
 CXXFLAGS=(-std=c++17 -O2 -Wall -Wextra -Werror -Wno-misleading-indentation -Wno-unused-function)
+g++ "${CXXFLAGS[@]}" tests/image_harness.cpp -o .build/image_harness
+.build/image_harness
+g++ "${CXXFLAGS[@]}" tools/inspect_compatibility.cpp -o .build/inspect_compatibility
+if .build/inspect_compatibility /dev/null; then
+  printf "Inspector accepted invalid input\n" >&2; exit 1
+else
+  [[ $? == 2 ]]
+fi
 g++ "${CXXFLAGS[@]}" tests/native_harness.cpp -o .build/native_harness
 g++ "${CXXFLAGS[@]}" tests/compiled_asi_harness.cpp -o .build/compiled_asi_harness
 g++ "${CXXFLAGS[@]}" tests/dialogue_harness.cpp -o .build/dialogue_harness
