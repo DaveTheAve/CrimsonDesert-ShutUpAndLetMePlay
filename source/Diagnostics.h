@@ -167,6 +167,7 @@ struct Diagnostics {
         field("input_hook_enabled",snap.sharedInputEnabled);
         state("dialogue_cache_layout",npc.ready?I32(npc.cacheLayout):-1);
         state("dialogue_update_stolen_bytes",npc.ready?I32(npc.updateLength):-1);
+        state("dialogue_rule_rows_offset",npc.ready?I32(npc.ruleRowsOffset):-1);
         field("keyguide_binding_rva",resolved.guideBinding);
         field("keyguide_refresh_rva",resolved.guideRefresh);
         field("keyguide_action_offset",resolved.guideActionOffset);
@@ -254,6 +255,7 @@ struct Diagnostics {
         add("\nLast diagnostic write error: "); number(priorError);
         add("\nShared input hook: ");add(snap.sharedInputEnabled?"enabled":"disabled");
         add("\nNPC dialogue feature: ");add(snap.dialogueEnabled?"enabled":"disabled");
+        add("\nNPC record table offset: ");if(npc.ready)hex(npc.ruleRowsOffset);else add("unavailable");
         add("\nNPC dialogue requests accepted: ");number(d.accepted);
         add("\nNPC dialogue progression steps: ");number(d.steps);
         add("\nNPC choice boundaries: ");number(d.choices);

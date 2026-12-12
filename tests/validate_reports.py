@@ -68,6 +68,10 @@ def main() -> None:
             assert obj["status"] == "disabled" and image["reason"] == obj["reason"]
         assert ("enabled" if obj["resolver"]["input_hook_enabled"] else "disabled") == values["Shared input hook"]
         dialogue = obj["npc_dialogue"]
+        row_offset = obj["resolver"]["dialogue_rule_rows_offset"]
+        assert row_offset == (int(values["NPC record table offset"], 0)
+                              if values["NPC record table offset"] != "unavailable" else None)
+        assert (row_offset is not None) == bool(dialogue["signatures_valid"])
         assert ("enabled" if dialogue["enabled"] else "disabled") == values["NPC dialogue feature"]
         for field, key in [("accepted", "NPC dialogue requests accepted"),
                            ("progression_steps", "NPC dialogue progression steps"),

@@ -34,6 +34,7 @@ struct DialogueResolved {
     bool ready=false,inputReady=false;
     U32 inputSkip=0,inputHelper=0;
     U8 cacheLayout=0,updateLength=15;
+    U32 ruleRowsOffset=0x120;
     const U8*updateEntry=nullptr;
     const U8*updateUnwind=nullptr;
 };
@@ -84,45 +85,216 @@ inline bool validateCacheGetter3663(const Image&im,U32 r){
 inline bool linkedShape(const Image&im,U32 r,const Signature&s){
     return r&&im.code(r,s.size)&&im.accessible(r,s.size)&&masked(im.base+r,s);
 }
+// The owned update hook is still checked in full. Only the record-vector
+// displacement and two exactly equivalent scale-one base/index encodings may
+// move. REX.X/REX.B are checked as part of each complete equivalent instruction.
+inline U32 adaptiveDialogueUpdate(const Image&im){
+    U8 mask[sizeof(LatestUpdateMask)];copy(mask,LatestUpdateMask,sizeof(mask));
+    const U32 rowFields[]={0x278u,0x2F6u,0x8D9u};
+    for(U32 off:rowFields)for(U32 i=0;i<4;++i)mask[off+i]=0;
+    mask[0x2EB]=mask[0x8CB]=mask[0x8CE]=0;
+    const Signature signature={LatestUpdateBytes,mask,sizeof(mask),nullptr,0};
+    U32 r=unique(im,signature);if(!r)return 0;
+    const U8 a[]={0x43,0x8B,0x04,0x27},b[]={0x43,0x8B,0x04,0x3C};
+    const U8 c[]={0x42,0x8B,0x04,0x27},d[]={0x41,0x8B,0x04,0x3C};
+    return (same(im.base+r+0x2E8,a,4)||same(im.base+r+0x2E8,b,4))&&
+           (same(im.base+r+0x8CB,c,4)||same(im.base+r+0x8CB,d,4))?r:0;
+}
+// Native dependencies are reached only from a completely verified caller. They
+// are not hooked: their internal dialogue/quest implementation remains native.
+// Require their incoming ABI, frame description and complete matching epilogue,
+// but do not confuse a native body insertion with a changed callable contract.
+inline bool dialogueDependencyExtent(const Image&im,U32 r,U32 minimum,const U8*unwind,U32 unwindSize,
+                                     const U8*epilogue,U32 epilogueSize,U32&length){
+    const U8*owner=r?runtimeOwner(im,r,minimum):nullptr;
+    if(!owner||u32(owner)!=r)return false;
+    length=u32(owner+4)-r;
+    return length>=minimum+epilogueSize&&length<=65536&&im.code(r,length)&&im.accessible(r,length)&&
+        same(im.base+r+length-epilogueSize,epilogue,epilogueSize)&&
+        newUnwind(im,r,length,unwind,unwindSize);
+}
+inline bool dialogueCacheReadShape(const U8*p){
+    // MOV RCX,[store]; CALL getter; MOV result,[fallback]; TEST RAX;
+    // CMOVNE result,RAX. The returned register must agree in MOV and CMOVNE.
+    const U8 lead[]={0x48,0x8B,0x0D},test[]={0x48,0x85,0xC0};
+    bool reg=(p[12]==0x48&&(p[14]==0x0D||p[14]==0x15))||
+        (p[12]==0x4C&&(p[14]==0x05||p[14]==0x0D||p[14]==0x15));
+    return same(p,lead,3)&&p[7]==0xE8&&reg&&p[13]==0x8B&&same(p+19,test,3)&&
+        p[22]==p[12]&&p[23]==0x0F&&p[24]==0x45&&p[25]==(0xC0|(p[14]&0x38));
+}
+inline bool dialogueCacheReads(const Image&im,U32 r,U32 length,U32 getter,U32 store,U32 fallback,U32 minimum){
+    if(length<26||!im.code(r,length)||!im.accessible(r,length))return false;
+    U32 count=0;
+    for(U32 off=0;off<=length-26;++off){
+        const U8*p=im.base+r+off;
+        if(!dialogueCacheReadShape(p))continue;
+        U32 a=relative(im,r+off,8,12),b=relative(im,r+off,3,7),c=relative(im,r+off,15,19);
+        // Other native caches are unrelated. A partially agreeing reference
+        // cannot silently switch the dialogue getter, store or default record.
+        if(a!=getter&&b!=store&&c!=fallback)continue;
+        if(a!=getter||b!=store||c!=fallback||++count>64)return false;
+    }
+    // Every call to this getter needs the complete checked cache-read sequence;
+    // scanning a bounded native extent cannot approve a new calling convention.
+    for(U32 off=0;off<=length-5;++off)if(im.base[r+off]==0xE8&&relative(im,r+off,1,5)==getter){
+        if(off<7||off>length-19||!dialogueCacheReadShape(im.base+r+off-7))return false;
+    }
+    return count>=minimum;
+}
+inline U32 dialogueUniqueBlock(const Image&im,U32 r,U32 length,const U8*bytes,const U8*mask,U32 size){
+    if(!size||size>length||!im.code(r,length)||!im.accessible(r,length))return 0;
+    const Signature pattern={bytes,mask,size,nullptr,0};U32 found=0;
+    for(U32 off=0;off<=length-size;++off)if(masked(im.base+r+off,pattern)){
+        if(found)return 0;found=r+off;}
+    return found;
+}
+inline bool dialogueConsumedFields(const Image&im,U32 advance,U32 advanceLength,U32 finish,U32 finishLength,bool alternate){
+    // These complete native fragments prove fields the mod actually reads.
+    // Their locations may move as the native body gains new bookkeeping.
+    // Context history: pointer +0x68, count +0x70, capacity +0x74; stride 24.
+    if(!dialogueUniqueBlock(im,advance,advanceLength,LatestAdvanceBytes+0xEE,LatestAdvanceMask+0xEE,0x42)||
+       !dialogueUniqueBlock(im,advance,advanceLength,LatestAdvanceBytes+0x11C7,LatestAdvanceMask+0x11C7,16))return false;
+    // Finish's completion flag belongs to the same context register established
+    // by its verified entry. Other native-only fields (including +0x78) stay
+    // owned by the game; this mod neither emulates nor resets them.
+    U8 completed[]={0xC6,0x46,0x3D,1,0x66,0xC7,0x46,0x3F,0,0};
+    U8 completeMask[sizeof(completed)];for(U32 i=0;i<sizeof(completed);++i)completeMask[i]=255;
+    if(alternate)completed[1]=completed[6]=0x43;
+    if(!dialogueUniqueBlock(im,finish,finishLength,completed,completeMask,sizeof(completed)))return false;
+    // Both native choice paths inspect the same record kind byte (+2), accepting
+    // 0/1. Check the exact comparison opcodes and bounded branch destinations.
+    U8 kindMask[22];for(U32 i=0;i<sizeof(kindMask);++i)kindMask[i]=255;
+    for(U32 i=9;i<13;++i)kindMask[i]=0;for(U32 i=18;i<22;++i)kindMask[i]=0;
+    const Signature kind={LatestAdvanceBytes+0x348,kindMask,sizeof(kindMask),nullptr,0};
+    U32 count=0;
+    for(U32 off=0;off<=advanceLength-kind.size;++off)if(masked(im.base+advance+off,kind)){
+        U32 a=relative(im,advance+off,9,13),b=relative(im,advance+off,18,22);
+        if(a<advance||a>=advance+advanceLength||b<advance||b>=advance+advanceLength||++count>8)return false;
+    }
+    return count>=2;
+}
+// A compact, independent native reader bounds the same database index before
+// using it with stride 0x90. This verifies that the vector count still follows
+// its pointer by eight bytes; a moved pointer alone cannot license stale reads.
+// It is inspected only, never called/hooked. Unrelated copies are ignored.
+inline bool dialogueRowCountWitness(const Image&im,U32 getter,U32 store,U32 fallback,U32 rows){
+    static const U8 bytes[]={
+        0x8B,0xD5,0x48,0x8B,0x0D,0x00,0x00,0x00,0x00,0xE8,0x00,0x00,0x00,0x00,0x48,0x8B,
+        0x0D,0x00,0x00,0x00,0x00,0x48,0x85,0xC0,0x48,0x0F,0x45,0xC8,0x8B,0x43,0x2C,0x39,
+        0x81,0x00,0x00,0x00,0x00,0x0F,0x86,0x00,0x00,0x00,0x00,0x8B,0xD5,0x48,0x8B,0x0D,
+        0x00,0x00,0x00,0x00,0xE8,0x00,0x00,0x00,0x00,0x48,0x8B,0x15,0x00,0x00,0x00,0x00,
+        0x48,0x85,0xC0,0x48,0x0F,0x45,0xD0,0x44,0x8B,0x4B,0x2C,0x4B,0x8D,0x0C,0xC9,0x48,
+        0xC1,0xE1,0x04,0x48,0x8B,0x92,0x00,0x00,0x00,0x00,0x48,0x03,0xD1,0x44,0x8B,0x42,
+        0x70,
+    };
+    static const U8 mask[]={
+        0xFF,0xFF,0xFF,0xFF,0xFF,0x00,0x00,0x00,0x00,0xFF,0x00,0x00,0x00,0x00,0xFF,0xFF,
+        0xFF,0x00,0x00,0x00,0x00,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,
+        0xFF,0x00,0x00,0x00,0x00,0xFF,0xFF,0x00,0x00,0x00,0x00,0xFF,0xFF,0xFF,0xFF,0xFF,
+        0x00,0x00,0x00,0x00,0xFF,0x00,0x00,0x00,0x00,0xFF,0xFF,0xFF,0x00,0x00,0x00,0x00,
+        0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,
+        0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x00,0x00,0x00,0x00,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,
+        0xFF,
+    };
+    const Signature head={bytes,mask,37,nullptr,0},tail={bytes+43,mask+43,sizeof(bytes)-43,nullptr,0};
+    const U32 minimum=head.size+2+tail.size;U32 witnesses=0;
+    for(U32 si=0;si<im.sectionCount;++si){const auto&section=im.sections[si];
+        if(!section.executable()||section.size<minimum||!im.accessible(section.rva,section.size))continue;
+        for(U32 off=0;off<=section.size-minimum;++off){U32 r=section.rva+off;const U8*p=im.base+r;
+            if(p[0]!=0x8B||p[1]!=0xD5||p[2]!=0x48||!masked(p,head))continue;
+            // The same unsigned bounds branch may use short or near encoding
+            // when the native cleanup block moves across the rel8 boundary.
+            U32 branch=p[37]==0x76?2:p[37]==0x0F&&p[38]==0x86?6:0;
+            U32 suffix=head.size+branch,extent=suffix+tail.size;
+            if(!branch||extent>section.size-off||!masked(p+suffix,tail))continue;
+            U32 firstStore=relative(im,r,5,9),firstDefault=relative(im,r,17,21);
+            U32 secondStore=relative(im,r+suffix,5,9),secondDefault=relative(im,r+suffix,17,21);
+            if(firstStore!=store&&secondStore!=store&&firstDefault!=fallback&&secondDefault!=fallback)continue;
+            if(firstStore!=store||secondStore!=store||firstDefault!=fallback||secondDefault!=fallback||
+               relative(im,r,10,14)!=getter||relative(im,r+suffix,10,14)!=getter||
+               u32(p+33)!=rows+8||u32(p+suffix+43)!=rows)return false;
+            const U8*owner=runtimeOwner(im,r,extent);
+            if(!owner||u32(owner+4)-u32(owner)>65536)return false;
+            I64 exit=branch==2?I64(r)+39+(signed char)p[38]:relative(im,r,39,43);
+            U32 begin=u32(owner),end=u32(owner+4);
+            if(exit<I64(r)+extent||exit>=end||!im.code(begin,end-begin)||!im.accessible(begin,end-begin)||
+               !im.accessible(u32(owner+8),4)||++witnesses>64)return false;
+        }
+    }
+    return witnesses!=0;
+}
 inline bool resolveDialogue3850(const Image&im,const Resolved&core,DialogueResolved&z,U32 update){
     z.cacheLayout=2;z.update=update;z.updateEntry=LatestUpdateBytes;
     z.updateLength=15;z.updateUnwind=NewUpdateTrampolineUnwind;
-    // The first three stores leave RSP/nonvolatile registers unchanged; use
-    // the existing 15-byte, zero-operation trampoline. The verified native
-    // update directly supplies the three routine destinations, not guessed RVAs.
     z.current=relative(im,update,0xA7,0xAB);
     z.advance=relative(im,update,0x11D,0x121);
     z.finish=relative(im,update,0x148,0x14C);
-    if(!linkedShape(im,z.current,LatestCurrentSignature)||
-       !linkedShape(im,z.advance,LatestAdvanceSignature)||
-       !linkedShape(im,z.finish,LatestFinishSignature)||
-       !newCall(im,update,0x12E,z.current)||!newCall(im,z.advance,0x67,z.current)){
-        z.failure="3850 linked interaction update/current/advance/finish mismatch";return false;
+    U8 currentMask[sizeof(LatestCurrentMask)];copy(currentMask,LatestCurrentMask,sizeof(currentMask));
+    for(U32 i=0;i<4;++i)currentMask[0x39+i]=0;
+    const Signature current={LatestCurrentBytes,currentMask,sizeof(currentMask),nullptr,0};
+    if(!linkedShape(im,z.current,current)||!newCall(im,update,0x12E,z.current)||
+       !newCall(im,update,0x11C,z.advance)||!newCall(im,update,0x147,z.finish)||
+       !newCall(im,update,0x1FE,z.finish)){
+        z.failure="linked interaction update/current/advance/finish contract mismatch";return false;
     }
+    U32 advanceLength=0,finishLength=0;
+    if(!dialogueDependencyExtent(im,z.advance,0x72,LatestAdvanceUnwind,sizeof(LatestAdvanceUnwind),
+            LatestAdvanceBytes+sizeof(LatestAdvanceBytes)-20,20,advanceLength)||
+       !dialogueDependencyExtent(im,z.finish,0x53,LatestFinishUnwind,sizeof(LatestFinishUnwind),
+            LatestFinishBytes+sizeof(LatestFinishBytes)-27,27,finishLength)){
+        z.failure="native dialogue dependency boundary, ABI frame or epilogue changed";return false;
+    }
+    U8 advanceMask[0x72];copy(advanceMask,LatestAdvanceMask,sizeof(advanceMask));
+    for(U32 i=0;i<4;++i)advanceMask[0x5C+i]=0;
+    const Signature advance={LatestAdvanceBytes,advanceMask,sizeof(advanceMask),nullptr,0};
+    // Both reviewed register allocations preserve RCX=context, RDX=actor,
+    // R8=player and R9B=completion. The mod never calls Finish directly.
+    static const U8 alternateFinishEntry[]={
+        0x48,0x89,0x5C,0x24,0x10,0x55,0x56,0x57,0x41,0x54,0x41,0x55,0x41,0x56,0x41,0x57,
+        0x48,0x81,0xEC,0x50,0x01,0x00,0x00,0x41,0x0F,0xB6,0xF9,0x49,0x8B,0xE8,0x4C,0x8B,
+        0xEA,0x48,0x8B,0xD9,0x8B,0x51,0x04,0x48,0x8B,0x0D,0x00,0x00,0x00,0x00,0xE8,0x00,
+        0x00,0x00,0x00,0x48,0x8B,0x0D,0x00,0x00,0x00,0x00,0x48,0x85,0xC0,0x48,0x0F,0x45,
+        0xC8,0x8B,0x43,0x08,0x4C,0x8D,0x3C,0xC0,0x49,0xC1,0xE7,0x04,0x4C,0x03,0xB9,0x18,
+        0x01,0x00,0x00,
+    };
+    U8 finishMask[0x53];copy(finishMask,LatestFinishMask,sizeof(finishMask));
+    for(U32 i=0;i<4;++i)finishMask[0x4F+i]=0;
+    const Signature finishA={LatestFinishBytes,finishMask,sizeof(finishMask),nullptr,0};
+    const Signature finishB={alternateFinishEntry,finishMask,sizeof(finishMask),nullptr,0};
+    bool finishOriginal=linkedShape(im,z.finish,finishA),finishAlternate=linkedShape(im,z.finish,finishB);
+    if(!linkedShape(im,z.advance,advance)||!newCall(im,z.advance,0x67,z.current)||
+       finishOriginal==finishAlternate||
+       !dialogueConsumedFields(im,z.advance,advanceLength,z.finish,finishLength,finishAlternate)){
+        z.failure="native dialogue dependency argument, row or current-node entry changed";return false;
+    }
+    U32 rows=u32(im.base+z.current+0x39);
+    if(rows<0x80||rows>0x400||(rows&7)||u32(im.base+update+0x278)!=rows||
+       u32(im.base+update+0x2F6)!=rows||u32(im.base+update+0x8D9)!=rows||
+       u32(im.base+z.advance+0x5C)!=rows||u32(im.base+z.finish+0x4F)!=rows){
+        z.failure="native dialogue record-vector layout disagrees";return false;
+    }
+    z.ruleRowsOffset=rows;
     z.database=relative(im,z.current,0x14,0x18);
     U32 store=relative(im,z.current,0xF,0x13),fallback=relative(im,z.current,0x1B,0x1F);
-    if(!linkedShape(im,z.database,LatestDatabaseSignature)||
-       !store||!fallback||!im.accessible(store,8)||!im.accessible(fallback,8)||
-       !newCall(im,z.advance,0x3A,z.database)||!newCall(im,z.advance,0x1235,z.database)||
-       !newCall(im,z.advance,0x12AC,z.database)||!newCall(im,z.finish,0x2E,z.database)||
-       relative(im,z.advance,0x36,0x3A)!=store||relative(im,z.advance,0x1231,0x1235)!=store||
-       relative(im,z.advance,0x12A8,0x12AC)!=store||relative(im,z.finish,0x2A,0x2E)!=store||
-       relative(im,z.advance,0x42,0x46)!=fallback||relative(im,z.advance,0x123D,0x1241)!=fallback||
-       relative(im,z.advance,0x12B4,0x12B8)!=fallback||relative(im,z.finish,0x36,0x3A)!=fallback){
-        z.failure="3850 linked cache getter, store or default database references disagree";return false;
+    if(!linkedShape(im,z.database,LatestDatabaseSignature)||!store||!fallback||
+       !im.accessible(store,8)||!im.accessible(fallback,8)||
+       !dialogueCacheReads(im,update,LatestUpdateSignature.size,z.database,store,fallback,4)||
+       !dialogueCacheReads(im,z.current,LatestCurrentSignature.size,z.database,store,fallback,1)||
+       !dialogueCacheReads(im,z.advance,advanceLength,z.database,store,fallback,3)||
+       !dialogueCacheReads(im,z.finish,finishLength,z.database,store,fallback,2)||
+       !dialogueRowCountWitness(im,z.database,store,fallback,rows)){
+        z.failure="linked cache getter, store or default database references disagree";return false;
     }
     if(!newUnwind(im,update,LatestUpdateSignature.size,LatestUpdateUnwind,sizeof(LatestUpdateUnwind))||
        !newUnwind(im,z.current,LatestCurrentSignature.size,LatestCurrentUnwind,sizeof(LatestCurrentUnwind))||
-       !newUnwind(im,z.advance,LatestAdvanceSignature.size,LatestAdvanceUnwind,sizeof(LatestAdvanceUnwind))||
-       !newUnwind(im,z.finish,LatestFinishSignature.size,LatestFinishUnwind,sizeof(LatestFinishUnwind))||
        !newUnwind(im,z.database,LatestDatabaseSignature.size,LatestDatabaseUnwind,sizeof(LatestDatabaseUnwind))){
-        z.failure="3850 interaction function boundary or unwind changed";return false;
+        z.failure="interaction hook/current/cache function boundary or unwind changed";return false;
     }
     U32 world=relative(im,update,0x60,0x64),stop=relative(im,update,0x87,0x8B);
     U32 invalidKey=relative(im,update,0x94,0x98),finished=relative(im,update,0x14E,0x152);
     if(!world||!invalidKey||!finished||!im.accessible(world,8)||!im.accessible(invalidKey,4)||!im.accessible(finished,4)||
        !im.code(stop,5)||im.base[stop]!=0xE9||!im.code(relative(im,stop,1,5),16)){
-        z.failure="3850 interaction data globals or voice-stop thunk changed";return false;
+        z.failure="interaction data globals or voice-stop thunk changed";return false;
     }
     z.symbols[DialogueSymWorld]=world;z.symbols[DialogueSymGame]=core.symbols[Sym_GameManager];
     z.symbols[DialogueSymRuleStore]=store;z.symbols[DialogueSymStopVoice]=stop;
@@ -133,13 +305,13 @@ inline bool resolveDialogue3850(const Image&im,const Resolved&core,DialogueResol
 }
 
 inline bool resolveDialogue3479(const Image&im,const Resolved&core,DialogueResolved&z){
-    z=DialogueResolved{};
+    z=DialogueResolved{};z.ruleRowsOffset=0x110;
     if(core.profile!=1){z.failure="updated dialogue profile not active";return false;}
     z.input=core.nativeInput;z.inputSkip=core.skipSemantic;z.inputHelper=core.skipHelper;
     z.inputReady=validateSharedInput(im,core);
     if(!z.inputReady){z.failure="shared input event guards or hook ABI changed; cutscene route retained";return false;}
     U32 legacyUpdate=unique(im,NewUpdateSignature),patchUpdate=unique(im,PatchUpdateSignature);
-    U32 latestUpdate=unique(im,LatestUpdateSignature);
+    U32 latestUpdate=adaptiveDialogueUpdate(im);
     if((legacyUpdate!=0)+(patchUpdate!=0)+(latestUpdate!=0)!=1){
         z.failure="interaction update absent or ambiguous; independent routes retained";return false;
     }

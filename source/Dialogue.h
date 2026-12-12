@@ -68,7 +68,7 @@ struct Dialogue {
         if(index>65535)return nullptr;
         void*database=nullptr;
         if(resolved.cacheLayout==2){
-            // 3850: a store-owned 48-byte cache entry; the linked getter checks
+            // A store-owned 48-byte cache entry; the linked getter checks
             // count at +0x20, computes entries(+0x18) + id*48, and returns +0x20.
             // Never call the lazy-loading getter here or use its fallback record.
             if(!ok(store,0x28))return nullptr;
@@ -92,7 +92,7 @@ struct Dialogue {
             if(!ok(cache,count*8))return nullptr;
             database=cache[id];
         }
-        U32 rowOffset=core->resolved.profile==1?0x110u:0x120u;
+        U32 rowOffset=resolved.ruleRowsOffset;
         if(!ok(database,rowOffset+16))return nullptr;
         U32 rows=u32((U8*)database+rowOffset+8);
         if(!rows||rows>65536||index>=rows)return nullptr;

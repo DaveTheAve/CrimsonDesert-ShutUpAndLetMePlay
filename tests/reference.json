@@ -370,6 +370,85 @@
           "sha256": "34f8c7a2d339443777f5fab8d70b9badae2a7afcd2efbd75b479c1493b246c16"
         }
       }
+    },
+    {
+      "file_version": "1.0.0.4014",
+      "executable_sha256": "99663eedd467a04b4c79dc1bd250003c9be49e39043eba853052efdb0c4ada8b",
+      "timestamp": "0x6b1b65c1",
+      "image_size": "0x1349d000",
+      "profile": "refactored",
+      "functions": {
+        "Update": {
+          "rva": "0x6ed250",
+          "length": 2539,
+          "sha256": "b2216428dd2436d7365f410653ab14b9c234262e254164953413c95da64da3d0"
+        },
+        "Advance": {
+          "rva": "0x6eac10",
+          "length": 4881,
+          "sha256": "1dc67da7efb186c927bb0820796037c1b3f01322d3d158f54e757bdbf5e1f006"
+        },
+        "Current": {
+          "rva": "0x6ed120",
+          "length": 301,
+          "sha256": "9dd66285b023dfb6536c860299f61068c8bf3af8ed504909f37119a97a2c519c"
+        },
+        "Finish": {
+          "rva": "0x6ebf80",
+          "length": 932,
+          "sha256": "ad4d151b6affe57bae2b616220ea3f1c2b7d19e147a45cd0dd7b03ff8894762f"
+        },
+        "Database": {
+          "rva": "0x6fa7b0",
+          "length": 326,
+          "sha256": "0e46316dc5be48c65973e8b2ff4af0c6c3f14e08b5168290496eb861597eb847"
+        },
+        "Interaction": {
+          "rva": "0x12ee300",
+          "length": 506,
+          "sha256": "a0bd289ea6b51917557738d60764b22e5c04f6cfd6b8a3c2c73fe8746110e8dd"
+        },
+        "Appearance": {
+          "rva": "0x12ee090",
+          "length": 617,
+          "sha256": "b4ddbd639fa665fa009c10e54a24a2e70fc4627a606aa9d2d41fbd703fcb9658"
+        },
+        "SetAppearance": {
+          "rva": "0xefd080",
+          "length": 459,
+          "sha256": "bd16c6f70f37ec9ef98d7adf1a6dd048e202f858f059f75b257445cd3db43ef9"
+        },
+        "Input": {
+          "rva": "0x12e89a0",
+          "length": 2803,
+          "sha256": "7ab4ebfa0265b752232e05a687d0a697a38084ccba82156a1221bf117e4985a4"
+        },
+        "SequenceSkip": {
+          "rva": "0xc47d00",
+          "length": 705,
+          "sha256": "65635da4aa912b1bec18fc61bc77f42ee12d863245034c23753d586cb229ae8b"
+        },
+        "SequenceFinish": {
+          "rva": "0xc47fd0",
+          "length": 808,
+          "sha256": "70ae7804ce1e1ceb1a6edc396d02febbb1e3b5045d5931eb934b232084d133dd"
+        },
+        "SequenceHelper": {
+          "rva": "0x7b9f30",
+          "length": 330,
+          "sha256": "8d425118dd698f14052b48243f5ef492ad73b2d3f16bdeecbe777b53af6d8558"
+        },
+        "GuideBinding": {
+          "rva": "0xeff390",
+          "length": 466,
+          "sha256": "bbcf3e5da15d8e80d2f73a2163bd31bdd787d4c3cfbda5a534a45159b95cfd00"
+        },
+        "GuideRefresh": {
+          "rva": "0xefefd0",
+          "length": 432,
+          "sha256": "d4760f02e1b83e3dc72ecd1ca656b9725fe89221d3d690df1c9f27f4f6d76ed9"
+        }
+      }
     }
   ]
 }

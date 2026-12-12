@@ -14,13 +14,40 @@ static void segvHandler(int signal,siginfo_t*info,void*ctx){
  void*bt[48];int count=backtrace(bt,48);backtrace_symbols_fd(bt,count,2);_exit(128+signal);
 }
 
-static bool modern3663=false,modern3850=false;
+static bool modern3663=false,modern3850=false,modern4014=false;
 static DialogueResolved actualDialogue;
 static SequencerResolved actualSequence;
 static U32 actualAppearance=0;
 // Reviewed reference-only helper RVAs for isolated mocks. Runtime resolution
 // never uses this table or an executable/version whitelist.
 static U32 referenceHelper(U32 old){
+    if(modern4014){
+        // 4014 reference-only fixtures; recovered from the validated native
+        // binding, cache, style and input call sites, never runtime addresses.
+        switch(old){
+            case 0x149DE20:return 0x15939D0;
+            case 0x30C5540:return 0x32A9720;
+            case 0x3D76C0:return 0x3ED660;
+            case 0xE43F80:return 0xEFFE50;
+            case 0x30B31F0:return 0x32971D0;
+            case 0x30C5C10:return 0x32A9DF0;
+            case 0xE44E80:return 0xF00E80;
+            case 0xE432B0:return 0xEFF180;
+            case 0xE433B0:return 0xEFF280;
+            case 0xE42F00:return 0xEFEDD0;
+            case 0x717660:return 0x798380;
+            case 0xE41310:return 0xEFD250;
+            case 0xE42500:return 0xEFE460;
+            case 0x38933C0:return 0x3A9AEB0;
+            case 0x3896A70:return 0x3A9F0C0;
+            case 0x38974A0:return 0x3A9FAE0;
+            case 0xE4A770:return 0xF06560;
+            case 0xE434C0:return 0xEFF390;
+            case 0xE43100:return 0xEFEFD0;
+            case 0xE45D30:return 0xF01D30;
+            default:throw std::runtime_error("unknown 4014 isolated helper");
+        }
+    }
     if(modern3850){
         switch(old){
             case 0x149DE20:return 0x1568D40;
@@ -70,6 +97,24 @@ static U32 referenceHelper(U32 old){
         case 0xE45D30:return 0xE80C80;
         default:throw std::runtime_error("unknown isolated helper");
     }
+}
+
+// Synthetic duplicate storage only. The smaller 4014 image moved the former
+// fixture address into non-executable debug data. Its replacement is reviewed
+// zero-filled executable padding, outside every native unwind function range.
+static U32 fixtureDuplicateRva(U32 bytes){
+    U32 rva=modern4014?0x12B87620u:0x13000000u;
+    CHECK(behavior.image.code(rva,bytes));
+    if(modern4014){
+        bool blank=true,unoccupied=true;
+        for(U32 i=0;i<bytes;++i)if(base[rva+i])blank=false;
+        for(U32 i=0;i<behavior.image.exceptionSize;i+=12){
+            const U8*e=base+behavior.image.exceptionRva+i;
+            if(rva<u32(e+4)&&u32(e)<rva+bytes){unoccupied=false;break;}
+        }
+        CHECK(blank&&unoccupied);
+    }
+    return rva;
 }
 
 static U32 actualSequencerState=0;
@@ -298,9 +343,10 @@ int main(int argc,char**argv){try{
     SequencerResolved sr;
     CHECK(resolveDialogue3479(behavior.image,behavior.resolved,dr));
     CHECK(resolveSequencer3479(behavior.image,dr,sr));
+    modern4014=behavior.image.timestamp==0x6B1B65C1u;
     modern3663=dr.cacheLayout==1;modern3850=dr.cacheLayout==2;actualDialogue=dr;actualSequence=sr;
-    CHECK(behavior.resolved.interaction==(modern3850?0x12CDC70u:modern3663?0x124FDF0u:0x12145E0u));
-    CHECK(behavior.resolved.appearance==(modern3850?0x12CDA00u:modern3663?0x124FB80u:0x1214370u));
+    CHECK(behavior.resolved.interaction==(modern4014?0x12EE300u:modern3850?0x12CDC70u:modern3663?0x124FDF0u:0x12145E0u));
+    CHECK(behavior.resolved.appearance==(modern4014?0x12EE090u:modern3850?0x12CDA00u:modern3663?0x124FB80u:0x1214370u));
     actualAppearance=behavior.resolved.appearance;
     actualSequencerState=sr.symbols[SequencerSymStateFacade];
     put32(base+behavior.resolved.symbols[Sym_AppearStyle],0x4321);
@@ -337,7 +383,7 @@ int main(int argc,char**argv){try{
     if(scenario=="modern_linked_duplicate"||scenario=="route_linked_duplicate"){
         U32 r=scenario=="modern_linked_duplicate"?dr.current:behavior.resolved.skipHelper;
         U32 n=scenario=="modern_linked_duplicate"?(modern3850?LatestCurrentSignature.size:modern3663?PatchCurrentSignature.size:NewCurrentSignature.size):NewSequenceHelperSignature.size;
-        U32 duplicate=0x13000000u;CHECK(behavior.image.code(duplicate,n));
+        U32 duplicate=fixtureDuplicateRva(n);
         std::memcpy(base+duplicate,base+r,n);
     }
     // Only coordinated bookkeeping shifts across the two native methods pass.
@@ -359,7 +405,7 @@ int main(int argc,char**argv){try{
     }
     if(scenario=="new_skip_target")base[behavior.resolved.skipSemantic+20]^=1;
     if(scenario=="new_skip_ambiguous"){
-        U32 dup=0x13000000u;CHECK(behavior.image.code(dup,52));
+        U32 dup=fixtureDuplicateRva(52);
         std::memcpy(base+dup,base+behavior.resolved.skipSemantic,52);
     }
     if(adaptive){
@@ -376,7 +422,7 @@ int main(int argc,char**argv){try{
     if(scenario=="new_binding_link")base[behavior.resolved.guideBinding+0x196]^=0x10;
     if(scenario=="new_cache_shape")base[behavior.resolved.guideRefresh+0xA9]^=0x10;
     if(scenario=="new_binding_ambiguous"){
-        U32 dup=0x13000000u;CHECK(behavior.image.code(dup,NewGuideBindingSignature.size));
+        U32 dup=fixtureDuplicateRva(NewGuideBindingSignature.size);
         std::memcpy(base+dup,base+behavior.resolved.guideBinding,NewGuideBindingSignature.size);
     }
     if(scenario=="new_binding_unwind"){
@@ -388,8 +434,7 @@ int main(int argc,char**argv){try{
         CHECK(found);
     }
     if(scenario=="new_ambiguous"){
-        const U32 duplicate=0x13000000u;
-        CHECK(behavior.image.code(duplicate,NewAppearanceSignature.size));
+        const U32 duplicate=fixtureDuplicateRva(NewAppearanceSignature.size);
         std::memcpy(base+duplicate,base+actualAppearance,NewAppearanceSignature.size);
     }
     CHECK(dllMain(asi->b,1,nullptr)==1&&worker);

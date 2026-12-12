@@ -83,11 +83,11 @@ In other words, the mod is not inventing a new Skip button. It is standing behin
 
 **Shut Up & Let Me Play does not rely on fixed memory addresses or a fixed executable layout.** At startup, it pattern-scans `CrimsonDesert.exe` for the native functions it needs, resolves their current locations, and verifies the surrounding code before installing anything. Executable sections are identified by their attributes, not names that can change between builds.
 
-That means many game updates that simply move code around, change RVAs, or rearrange the executable should require **no mod update at all**. The mod finds the functions again wherever the update moved them and gets back to the important business of letting you leave the cutscene.
+That means many game updates that simply move code around, change RVAs, or rearrange the executable should require **no mod update at all**. The mod also recovers supported dialogue-table moves from agreeing native references and tolerates reviewed changes to bookkeeping owned entirely by the game. It finds the functions again wherever the update moved them and gets back to the important business of letting you leave the cutscene.
 
 If Pearl Abyss substantially rewrites the relevant native code, a signature becomes ambiguous, or another mod has already modified the same entry points, Shut Up & Let Me Play fails safely instead of hooking an unknown function and hoping for the best. At that point, the mod may need an update.
 
-The native routines have been checked in isolation against **`CrimsonDesert.exe` file version `1.0.0.3850`**, with regression coverage for **`1.0.0.3663`**, **`1.0.0.3479`**, **`1.0.0.2949`**, and **`1.0.0.2944`**. These are diagnostic reference versions, **not** hard-coded compatibility locks. The maintainer confirmed that this build works in game on `1.0.0.3850`.
+This **2.0.5 release** targets **`CrimsonDesert.exe` file version `1.0.0.4014`**. Earlier reference executables remain in the regression suite; they are diagnostic references, **not** hard-coded compatibility locks. See [the validation report](docs/VALIDATION.md) for this build's actual test coverage. The maintainer confirmed that this build works in game on `1.0.0.4014`. The previous 2.0.4 build was also confirmed in game on `1.0.0.3850`.
 
 Do not hot-load or hot-unload the ASI.
 
@@ -137,7 +137,7 @@ If something breaks, use the repository's bug-report form and include both files
 - the scene or NPC conversation where it happened, including any response choice
 - relevant other mods
 
-The `image_validation` section records the startup validation stage, section layout, and the specific reason for an image rejection. The JSON separates normal cutscene activity (`runtime`), interaction dialogue (`npc_dialogue`), and sequencer-driven dialogue (`sequencer_dialogue`). Check each dialogue section's `enabled` flag and reason separately. The resolver also records shared-input validation/installation and the selected dialogue-cache and hook layouts. Choice stops, progression, and per-mode activity help identify which route was used.
+The `image_validation` section records the startup validation stage, section layout, and the specific reason for an image rejection. The JSON separates normal cutscene activity (`runtime`), interaction dialogue (`npc_dialogue`), and sequencer-driven dialogue (`sequencer_dialogue`). Check each dialogue section's `enabled` flag and reason separately. The resolver also records shared-input validation/installation and the selected dialogue-cache, record-table and hook layouts. Choice stops, progression, and per-mode activity help identify which route was used.
 
 `active` means the core cutscene hooks installed successfully. It does **not** mean the diagnostic system grew eyes and personally watched your pixels.
 

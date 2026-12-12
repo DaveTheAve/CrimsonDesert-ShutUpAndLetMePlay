@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.5 — 2026-12-12
+
+- Updated for game version 1.0.0.4014.
+- Further strengthening against future updates.
+
 ## 2.0.4 — 2026-11-30
 
 - Updated for game version 1.0.0.3850.

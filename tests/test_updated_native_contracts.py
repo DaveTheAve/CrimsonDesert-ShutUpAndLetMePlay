@@ -16,11 +16,12 @@ class UpdatedNativeContracts(unittest.TestCase):
     def test_reference_file_and_profiles(self):
         manifest = json.loads((ROOT/'tests/reference.json').read_text())
         profiles = [manifest] + manifest['additional_references']
-        self.assertEqual([p['file_version'] for p in profiles], ['1.0.0.2944','1.0.0.2949','1.0.0.3479','1.0.0.3663','1.0.0.3850'])
+        self.assertEqual([p['file_version'] for p in profiles], ['1.0.0.2944','1.0.0.2949','1.0.0.3479','1.0.0.3663','1.0.0.3850','1.0.0.4014'])
         self.assertEqual(profiles[-1]['profile'], 'refactored')
-        self.assertEqual(profiles[-3]['executable_sha256'], 'df531a585bf84ceb47779304cc8b3caaf976aea88424c32605885623cd4519c7')
-        self.assertEqual(profiles[-2]['executable_sha256'], '8be67178d9b9a149c361a731051665e0ba4d441e250ae1dfe645bd6e524345c8')
-        self.assertEqual(profiles[-1]['executable_sha256'], '08d72c2b1a7c938c50ff17b328b7f6719ccf84cefd58c67ae8d0e68676a4f954')
+        self.assertEqual(profiles[-4]['executable_sha256'], 'df531a585bf84ceb47779304cc8b3caaf976aea88424c32605885623cd4519c7')
+        self.assertEqual(profiles[-3]['executable_sha256'], '8be67178d9b9a149c361a731051665e0ba4d441e250ae1dfe645bd6e524345c8')
+        self.assertEqual(profiles[-2]['executable_sha256'], '08d72c2b1a7c938c50ff17b328b7f6719ccf84cefd58c67ae8d0e68676a4f954')
+        self.assertEqual(profiles[-1]['executable_sha256'], '99663eedd467a04b4c79dc1bd250003c9be49e39043eba853052efdb0c4ada8b')
         self.assertEqual(len(profiles[-1]['functions']),14)
 
     def test_updated_masked_shapes_have_complete_matching_lengths(self):
@@ -131,6 +132,6 @@ class UpdatedNativeContracts(unittest.TestCase):
         self.assertIn('0x10B6',source)
         self.assertIn('0x10B5',source)
         self.assertIn('core->mode()!=3',(ROOT/'source/Dialogue.h').read_text())
-        self.assertIn('0x110u:0x120u',(ROOT/'source/Dialogue.h').read_text())
+        self.assertIn('rowOffset=resolved.ruleRowsOffset',(ROOT/'source/Dialogue.h').read_text())
 
 if __name__=='__main__': unittest.main()

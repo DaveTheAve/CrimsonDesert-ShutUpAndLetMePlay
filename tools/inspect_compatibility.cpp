@@ -73,6 +73,7 @@ int main(int argc,char**argv){
         status("Shared input",dialogue.inputReady||(!core.profile&&npc),dialogue.failure);
         status("NPC dialogue",npc,dialogue.failure);status("Sequencer dialogue",seq,sequence.failure);
         std::cout<<"Native profile: "<<unsigned(core.profile)<<"; dialogue cache layout: "<<unsigned(dialogue.cacheLayout)<<'\n';
+        if(npc)std::cout<<"Verified dialogue record table offset: 0x"<<std::hex<<dialogue.ruleRowsOffset<<std::dec<<'\n';
         std::cout<<"This result verifies static contracts only, not hook installation or in-game behavior.\n";
         return npc&&seq?0:1;
     }catch(const std::exception&e){std::cerr<<"Inspection rejected: "<<e.what()<<'\n';return 2;}

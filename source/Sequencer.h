@@ -33,9 +33,14 @@ inline bool resolveSequencer3479(const Image&im,const DialogueResolved&dialogue,
     z.finish=im.code(callbackTarget,5)&&im.base[callbackTarget]==0xE9?relative(im,callbackTarget,1,5):0;
     // The endpoint and callback use game-owned sequence bookkeeping. These
     // fields are never dereferenced by the mod. Accept coordinated, bounded
-    // displacement shifts only where BOTH native functions agree.
+    // displacement shifts only where BOTH native functions agree. The scalar
+    // settings load at +0x1F0 is also entirely native: its instruction, source
+    // pointer chain and destination remain exact, while its aligned field can
+    // move within a bounded member-offset window. This avoids rejecting a game
+    // update for a field the mod neither addresses nor interprets. In 4014 the
+    // field moved from +0x288 to +0x290 without changing the native route.
     U8 skipMask[sizeof(PatchSequenceSkipMask)],finishMask[sizeof(PatchSequenceFinishMask)];
-    const U32 skipFields[]={0x100u,0x1E8u},finishFields[]={0x10Cu,0x1A7u,0x1B4u,0x1BFu};
+    const U32 skipFields[]={0x100u,0x1E8u,0x1F4u},finishFields[]={0x10Cu,0x1A7u,0x1B4u,0x1BFu};
     auto shape=[&](const U8*skipBytes,const U8*skipBaseMask,const U8*finishBytes,const U8*finishBaseMask){
         copy(skipMask,skipBaseMask,sizeof(skipMask));copy(finishMask,finishBaseMask,sizeof(finishMask));
         for(U32 off:skipFields)for(U32 i=0;i<4;++i)skipMask[off+i]=0;
@@ -56,6 +61,10 @@ inline bool resolveSequencer3479(const Image&im,const DialogueResolved&dialogue,
           u32(im.base+z.finish+0x1B4)==result&&facade>=0x1000&&facade<=0x1100&&!(facade&7);
     }
     if(!verified){z.failure="linked sequence endpoint or coordinated bookkeeping layout changed";return false;}
+    U32 nativeSetting=u32(im.base+z.skip+0x1F4);
+    if(nativeSetting<0x200||nativeSetting>0x3FC||(nativeSetting&3)){
+        z.failure="native sequence settings field outside supported aligned range";return false;
+    }
     U32 state=relative(im,z.skip,0x1D7,0x1DB);
     U32 state2=relative(im,z.skip,0x21B,0x21F);
     if(!state||state!=state2||!im.accessible(state,8)){
